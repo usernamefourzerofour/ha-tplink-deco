@@ -19,6 +19,13 @@ from homeassistant.helpers import selector
 import voluptuous as vol
 
 from .__init__ import async_create_and_refresh_coordinators
+from .agent_instructions import AgentInstructions
+from .agent_instructions import MAX_INSTRUCTIONS_LENGTH
+from .agent_instructions import async_get_instructions
+from .const import CONF_AGENT_CONTROL
+from .const import CONF_AGENT_EDIT_INSTRUCTIONS
+from .const import CONF_AGENT_INSTRUCTIONS
+from .const import CONF_AGENT_RESTORE_INSTRUCTIONS
 from .const import CONF_CLIENT_POSTFIX
 from .const import CONF_CLIENT_PREFIX
 from .const import CONF_DECO_POSTFIX
@@ -39,6 +46,7 @@ from .const import COORDINATOR_CLIENTS_KEY
 from .const import COORDINATOR_DECOS_KEY
 from .const import COORDINATOR_MOBILE_KEY
 from .const import COORDINATOR_WIRELESS_KEY
+from .const import DEFAULT_AGENT_CONTROL
 from .const import DEFAULT_CONSIDER_HOME
 from .const import DEFAULT_DECO_POSTFIX
 from .const import DEFAULT_EXPOSE_WIFI_SSIDS
@@ -240,6 +248,70 @@ def _ensure_user_input_optionals(data: dict[str:Any]) -> None:
             data[key] = ""
 
 
+def _get_agent_schema(
+    data: dict[str:Any],
+    instructions: AgentInstructions,
+    submitted: dict[str:Any],
+) -> dict:
+    """Return the options for AI agents. The instructions are not entry data."""
+    schema = {
+        vol.Required(
+            CONF_AGENT_CONTROL,
+            default=data.get(CONF_AGENT_CONTROL, DEFAULT_AGENT_CONTROL),
+        ): bool,
+        vol.Optional(
+            CONF_AGENT_INSTRUCTIONS,
+            description={
+                "suggested_value": submitted.get(
+                    CONF_AGENT_INSTRUCTIONS, instructions.text
+                )
+            },
+        ): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
+        vol.Required(
+            CONF_AGENT_EDIT_INSTRUCTIONS,
+            default=submitted.get(
+                CONF_AGENT_EDIT_INSTRUCTIONS, instructions.allow_agent_edit
+            ),
+        ): bool,
+    }
+    if instructions.history:
+        schema[vol.Optional(CONF_AGENT_RESTORE_INSTRUCTIONS, default=False)] = bool
+    return schema
+
+
+def _pop_agent_input(user_input: dict[str:Any]) -> dict[str:Any]:
+    """Take the instruction fields out of the input for the entry data."""
+    return {
+        key: user_input.pop(key)
+        for key in (
+            CONF_AGENT_INSTRUCTIONS,
+            CONF_AGENT_EDIT_INSTRUCTIONS,
+            CONF_AGENT_RESTORE_INSTRUCTIONS,
+        )
+        if key in user_input
+    }
+
+
+def _validate_agent_input(agent_input: dict[str:Any]) -> dict[str, str]:
+    text = agent_input.get(CONF_AGENT_INSTRUCTIONS, "").strip()
+    if len(text) > MAX_INSTRUCTIONS_LENGTH:
+        return {CONF_AGENT_INSTRUCTIONS: "instructions_too_long"}
+    return {}
+
+
+async def _async_save_agent_input(
+    instructions: AgentInstructions, agent_input: dict[str:Any]
+) -> None:
+    if agent_input.get(CONF_AGENT_RESTORE_INSTRUCTIONS) and instructions.history:
+        await instructions.async_restore_previous()
+    else:
+        # The frontend leaves out a text field that was cleared.
+        await instructions.async_set(agent_input.get(CONF_AGENT_INSTRUCTIONS, ""))
+    allow_edit = agent_input.get(CONF_AGENT_EDIT_INSTRUCTIONS, False)
+    if allow_edit != instructions.allow_agent_edit:
+        await instructions.async_set_allow_agent_edit(allow_edit)
+
+
 async def _async_test_credentials(hass: HomeAssistant, data: dict[str:Any]):
     """Return true if credentials is valid."""
     try:
@@ -346,8 +418,11 @@ class TplinkDecoOptionsFlowHandler(config_entries.OptionsFlow):
     async def async_step_init(self, user_input: dict[str:Any] = None):
         """Handle a flow initialized by the user."""
         self._errors = {}
+        instructions = await async_get_instructions(self.hass)
+        agent_input = {}
 
         if user_input is not None:
+            agent_input = _pop_agent_input(user_input)
             _ensure_user_input_optionals(user_input)
             _normalize_intervals(user_input)
             connection_settings_changed = any(
@@ -355,10 +430,15 @@ class TplinkDecoOptionsFlowHandler(config_entries.OptionsFlow):
             )
             self.data.update(user_input)
 
-            self._errors = _validate_intervals(self.data) | _validate_syslog(self.data)
+            self._errors = (
+                _validate_intervals(self.data)
+                | _validate_syslog(self.data)
+                | _validate_agent_input(agent_input)
+            )
             if connection_settings_changed and not self._errors:
                 self._errors = await _async_test_credentials(self.hass, self.data)
             if len(self._errors) == 0:
+                await _async_save_agent_input(instructions, agent_input)
                 self.hass.config_entries.async_update_entry(
                     entry=self.config_entry,
                     title=self.data[CONF_HOST],
@@ -369,6 +449,11 @@ class TplinkDecoOptionsFlowHandler(config_entries.OptionsFlow):
 
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema(_get_schema(self.data)),
+            data_schema=vol.Schema(
+                {
+                    **_get_schema(self.data),
+                    **_get_agent_schema(self.data, instructions, agent_input),
+                }
+            ),
             errors=self._errors,
         )

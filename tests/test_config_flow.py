@@ -16,6 +16,12 @@ import pytest
 import voluptuous as vol
 
 from custom_components.tplink_deco import config_flow
+from custom_components.tplink_deco.agent_instructions import AgentInstructions
+from custom_components.tplink_deco.agent_instructions import MAX_INSTRUCTIONS_LENGTH
+from custom_components.tplink_deco.const import CONF_AGENT_CONTROL
+from custom_components.tplink_deco.const import CONF_AGENT_EDIT_INSTRUCTIONS
+from custom_components.tplink_deco.const import CONF_AGENT_INSTRUCTIONS
+from custom_components.tplink_deco.const import CONF_AGENT_RESTORE_INSTRUCTIONS
 from custom_components.tplink_deco.const import CONF_CLIENT_POSTFIX
 from custom_components.tplink_deco.const import CONF_CLIENT_PREFIX
 from custom_components.tplink_deco.const import CONF_DECO_POSTFIX
@@ -24,6 +30,26 @@ from custom_components.tplink_deco.const import CONF_DEVICE_LIST_INTERVAL
 from custom_components.tplink_deco.const import CONF_SYSLOG_ENABLED
 from custom_components.tplink_deco.const import CONF_SYSLOG_HOST
 from custom_components.tplink_deco.const import DOMAIN
+
+
+class MemoryStore:
+    def __init__(self):
+        self.data = None
+
+    async def async_load(self):
+        return self.data
+
+    async def async_save(self, data):
+        self.data = data
+
+
+@pytest.fixture(autouse=True)
+def instructions():
+    instructions = AgentInstructions(MagicMock(), MemoryStore())
+    with patch.object(
+        config_flow, "async_get_instructions", AsyncMock(return_value=instructions)
+    ):
+        yield instructions
 
 
 def _data(interval=30):
@@ -219,3 +245,52 @@ def test_schema_rejects_negative_interval():
 
     with pytest.raises(vol.Invalid):
         schema(_data(-1))
+
+
+@pytest.mark.asyncio
+async def test_agent_options_are_saved_apart_from_entry_data(instructions):
+    flow, _entry = _flow("options")
+    await flow.async_step_init(
+        {
+            **_data(),
+            CONF_AGENT_CONTROL: True,
+            CONF_AGENT_INSTRUCTIONS: "Ignore the printer",
+            CONF_AGENT_EDIT_INSTRUCTIONS: True,
+        }
+    )
+
+    saved = flow.hass.config_entries.async_update_entry.call_args.kwargs["data"]
+    assert saved[CONF_AGENT_CONTROL] is True
+    assert CONF_AGENT_INSTRUCTIONS not in saved
+    assert CONF_AGENT_EDIT_INSTRUCTIONS not in saved
+    assert instructions.text == "Ignore the printer"
+    assert instructions.allow_agent_edit is True
+
+
+@pytest.mark.asyncio
+async def test_previous_instructions_can_be_restored(instructions):
+    await instructions.async_set("first")
+    await instructions.async_set("second")
+    flow, _entry = _flow("options")
+    fields = _serialize((await flow.async_step_init())["data_schema"])
+    assert CONF_AGENT_RESTORE_INSTRUCTIONS in [field["name"] for field in fields]
+
+    await flow.async_step_init(
+        {
+            **_data(),
+            CONF_AGENT_INSTRUCTIONS: "second",
+            CONF_AGENT_RESTORE_INSTRUCTIONS: True,
+        }
+    )
+    assert instructions.text == "first"
+
+
+@pytest.mark.asyncio
+async def test_too_long_instructions_save_nothing(instructions):
+    flow, _entry = _flow("options")
+    text = "x" * (MAX_INSTRUCTIONS_LENGTH + 1)
+    result = await flow.async_step_init({**_data(), CONF_AGENT_INSTRUCTIONS: text})
+
+    assert result["errors"] == {CONF_AGENT_INSTRUCTIONS: "instructions_too_long"}
+    assert instructions.text == ""
+    flow.hass.config_entries.async_update_entry.assert_not_called()

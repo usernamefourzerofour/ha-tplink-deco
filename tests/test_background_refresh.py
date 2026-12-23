@@ -58,6 +58,10 @@ async def test_initial_optional_refreshes_remain_background_tasks():
             "custom_components.tplink_deco.async_setup_syslog_forwarder",
             new=AsyncMock(return_value=None),
         ),
+        patch(
+            "custom_components.tplink_deco.async_setup_client_history",
+            new=AsyncMock(),
+        ),
         patch("custom_components.tplink_deco.async_setup_llm_api") as setup_llm_api,
     ):
         assert await async_setup_entry(hass, config_entry) is True

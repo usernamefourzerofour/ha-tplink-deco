@@ -33,7 +33,10 @@ import voluptuous as vol
 
 from .api import TplinkDecoApi
 from .api import normalize_name
+from .client_history import async_remove_client_history
+from .client_history import async_setup_client_history
 from .const import ATTR_DEVICE_TYPE
+from .const import CLIENT_HISTORY_KEY
 from .const import CONF_CLIENT_POSTFIX
 from .const import CONF_CLIENT_PREFIX
 from .const import CONF_DECO_POSTFIX
@@ -290,6 +293,11 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
 
     await hass.config_entries.async_forward_entry_setups(config_entry, PLATFORMS)
 
+    # Before the first client refresh, so that its changes are recorded.
+    data[CLIENT_HISTORY_KEY] = await async_setup_client_history(
+        hass, config_entry.entry_id, deco_coordinator, clients_coordinator
+    )
+
     config_entry.async_create_background_task(
         hass,
         clients_coordinator.async_refresh(),
@@ -399,6 +407,9 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
     syslog_forwarder = data.get(SYSLOG_FORWARDER_KEY)
     if syslog_forwarder is not None:
         await syslog_forwarder.async_stop()
+    client_history = data.get(CLIENT_HISTORY_KEY)
+    if client_history is not None:
+        await client_history.async_stop()
 
     for coordinator in (
         deco_coordinator,
@@ -434,6 +445,7 @@ async def update_listener(hass: HomeAssistant, config_entry: ConfigEntry) -> Non
 async def async_remove_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
     """Delete stored state when an entry is deleted."""
     await async_remove_syslog_store(hass, config_entry.entry_id)
+    await async_remove_client_history(hass, config_entry.entry_id)
 
 
 async def async_remove_config_entry_device(

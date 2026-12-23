@@ -674,7 +674,10 @@ async def test_entries_forward_independently_and_unload_separately(send):
 async def test_removing_entry_deletes_its_tail():
     store = FakeStore({"level": SystemLogLevel.ALL, "tail": ["a"]})
 
-    with patch.object(syslog_forwarder, "Store", return_value=store) as store_cls:
+    with (
+        patch.object(syslog_forwarder, "Store", return_value=store) as store_cls,
+        patch("custom_components.tplink_deco.async_remove_client_history"),
+    ):
         await async_remove_entry(MagicMock(), SimpleNamespace(entry_id="entry"))
 
     assert store_cls.call_args.args[2] == "tplink_deco.entry.syslog"

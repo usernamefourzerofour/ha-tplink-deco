@@ -12,14 +12,21 @@ from homeassistant.util import dt as dt_util
 import pytest
 
 from custom_components.tplink_deco import llm_api
+from custom_components.tplink_deco.agent_instructions import AgentInstructions
+from custom_components.tplink_deco.const import CLIENT_HISTORY_KEY
+from custom_components.tplink_deco.const import CONF_AGENT_CONTROL
 from custom_components.tplink_deco.const import COORDINATOR_CLIENTS_KEY
 from custom_components.tplink_deco.const import COORDINATOR_DECOS_KEY
+from custom_components.tplink_deco.const import COORDINATOR_WIRELESS_KEY
 from custom_components.tplink_deco.const import DOMAIN
 from custom_components.tplink_deco.coordinator import CoordinatorHealth
 from custom_components.tplink_deco.coordinator import TpLinkDeco
 from custom_components.tplink_deco.coordinator import TpLinkDecoClient
 from custom_components.tplink_deco.coordinator import TpLinkDecoData
 from custom_components.tplink_deco.exceptions import UnsupportedFirmwareException
+from custom_components.tplink_deco.log_analysis import LogFilter
+from custom_components.tplink_deco.log_analysis import select_log_lines
+from custom_components.tplink_deco.log_analysis import summarize_log
 from custom_components.tplink_deco.system_log import SystemLogLevel
 
 LOG = """\
@@ -37,6 +44,11 @@ def _copenhagen():
     dt_util.set_default_time_zone(ZoneInfo("Europe/Copenhagen"))
     yield
     dt_util.set_default_time_zone(previous)
+
+
+def _event(time, kind, name, number):
+    mac = f"AA-BB-CC-00-00-0{number}"
+    return {"time": time, "event": kind, "name": name, "mac": mac, "deco": "Hall"}
 
 
 def _entry_data(log=LOG):
@@ -61,6 +73,21 @@ def _entry_data(log=LOG):
             data={online.mac: online, offline.mac: offline},
             health=CoordinatorHealth(),
             last_update_success=True,
+            client_query_mode="per_node",
+        ),
+        COORDINATOR_WIRELESS_KEY: SimpleNamespace(
+            data={"main": True, "guest": False},
+            ssids={"main": {"band2_4": "Home"}},
+            last_update_success=True,
+        ),
+        CLIENT_HISTORY_KEY: SimpleNamespace(
+            since="2026-10-15T00:00:00+00:00",
+            events=[
+                _event("2026-10-15T10:00:00+00:00", "offline", "Phone", 1),
+                _event("2026-10-15T11:00:00+00:00", "online", "Phone", 1),
+                _event("2026-10-15T12:00:00+00:00", "offline", "Phone", 1),
+                _event("2026-10-15T13:00:00+00:00", "offline", None, 2),
+            ],
         ),
     }
 
@@ -69,13 +96,14 @@ async def _run_executor_job(target, *args):
     return target(*args)
 
 
-def _hass(*entry_ids, log=LOG):
+def _hass(*entry_ids, log=LOG, control=False):
     entries = {
         entry_id: SimpleNamespace(
             entry_id=entry_id,
             domain=DOMAIN,
             state=ConfigEntryState.LOADED,
             title=entry_id.title(),
+            data={CONF_AGENT_CONTROL: control},
         )
         for entry_id in entry_ids or ("first",)
     }
@@ -92,6 +120,18 @@ def _hass(*entry_ids, log=LOG):
         ),
         async_add_executor_job=_run_executor_job,
     )
+
+
+@pytest.fixture(name="instructions", autouse=True)
+def _instructions():
+    store = SimpleNamespace(data=None)
+    store.async_load = AsyncMock(side_effect=lambda: store.data)
+    store.async_save = AsyncMock(side_effect=lambda data: setattr(store, "data", data))
+    instructions = AgentInstructions(MagicMock(), store)
+    with patch.object(
+        llm_api, "async_get_instructions", AsyncMock(return_value=instructions)
+    ):
+        yield instructions
 
 
 def _api(hass, entry_id="first"):
@@ -113,7 +153,18 @@ async def _call(hass, tool, user_id="admin", **args):
 @pytest.mark.parametrize("user_id", ["guest", "unknown", None])
 @pytest.mark.parametrize(
     "tool",
-    [llm_api.GetSystemLogTool, llm_api.GetStatusTool, llm_api.GetClientsTool],
+    [
+        llm_api.GetInstructionsTool,
+        llm_api.GetLogSummaryTool,
+        llm_api.GetSystemLogTool,
+        llm_api.GetStatusTool,
+        llm_api.GetClientsTool,
+        llm_api.GetClientHistoryTool,
+        llm_api.GetWifiTool,
+        llm_api.SetInstructionsTool,
+        llm_api.RebootTool,
+        llm_api.SetPollingTool,
+    ],
 )
 async def test_tools_require_admin(tool, user_id):
     hass = _hass()
@@ -163,11 +214,11 @@ def test_log_pages_cover_every_line_once():
     text = "\n".join(str(n) for n in range(25))
     offset, pages = 0, []
     while offset is not None:
-        page = llm_api.select_log_lines(text, limit=10, offset=offset)
+        page = select_log_lines(text, LogFilter(), limit=10, offset=offset)
         pages = page["lines"] + pages
         offset = page["next_offset"]
     assert pages == text.splitlines()
-    assert llm_api.select_log_lines(text, offset=99)["lines"] == []
+    assert select_log_lines(text, LogFilter(), offset=99)["lines"] == []
 
 
 @pytest.mark.asyncio
@@ -267,3 +318,129 @@ def test_api_is_registered_once_and_removed():
     llm_api.async_remove_llm_api(hass)
     llm_api.async_remove_llm_api(hass)
     unregister.assert_called_once()
+
+
+def test_summary_groups_messages_that_differ_in_variable_parts():
+    text = "\n".join(
+        [
+            "Thu Oct 15 18:00:00 2026 daemon.err hostapd: AA:BB:CC:00:00:01 left",
+            "Thu Oct 15 18:01:00 2026 daemon.err hostapd: AA:BB:CC:00:00:02 left",
+            "  continued",
+            "Thu Oct 15 18:02:00 2026 daemon.info dhcp[9]: ACK 10.0.0.1 stok=abc123",
+        ]
+    )
+    data = summarize_log(text, LogFilter())
+    assert data["by_severity"] == {"error": 2, "info": 1}
+    assert data["by_process"] == {"hostapd": 2, "dhcp": 1}
+    assert data["lines_without_timestamp"] == 1
+    assert data["different_messages"] == 2
+    [problem] = data["top_problems"]
+    assert (problem["count"], problem["message"]) == (2, "<mac> left")
+    assert problem["latest_example"] == "AA:BB:CC:00:00:02 left"
+    assert problem["first"] == "2026-10-15T18:00:00+02:00"
+    [other] = data["top_other_messages"]
+    assert other["message"] == "ACK <ip> stok=REDACTED"
+    assert "abc123" not in str(data)
+
+
+@pytest.mark.asyncio
+async def test_summary_tool_uses_filters():
+    data, error = await _call(_hass(), llm_api.GetLogSummaryTool(), contains="hostapd")
+    assert not error
+    assert data["by_process"] == {"hostapd": 1}
+
+
+@pytest.mark.asyncio
+async def test_client_history_filters_and_counts():
+    tool = llm_api.GetClientHistoryTool()
+    data, error = await _call(_hass(), tool, search="aa:bb:cc:00:00:01")
+    assert not error
+    assert data["matching_events"] == 3
+    assert data["most_often_offline"] == [
+        {"name": "Phone", "mac": "AA-BB-CC-00-00-01", "times": 2}
+    ]
+    data, _ = await _call(
+        _hass(), tool, start_time="2026-10-15T13:00:00", end_time="2026-10-15T14:30:00"
+    )
+    assert [e["time"] for e in data["events"]] == [
+        "2026-10-15T13:00:00+02:00",
+        "2026-10-15T14:00:00+02:00",
+    ]
+    data, _ = await _call(_hass(), tool, limit=1)
+    assert (data["events"][0]["name"], data["next_offset"]) == (None, 1)
+
+
+@pytest.mark.asyncio
+async def test_wifi():
+    data, error = await _call(_hass(), llm_api.GetWifiTool())
+    assert not error
+    assert data["networks"] == [
+        {"network": "main", "enabled": True, "names_by_band": {"band2_4": "Home"}},
+        {"network": "guest", "enabled": False},
+    ]
+
+
+async def _tool_names(hass):
+    with patch.object(llm_api.llm, "APIInstance", side_effect=SimpleNamespace):
+        api = await llm_api.DecoAPI(hass).async_get_api_instance(MagicMock())
+    return {tool.name for tool in api.tools}
+
+
+@pytest.mark.asyncio
+async def test_changing_tools_are_offered_only_when_allowed(instructions):
+    control = {"deco_reboot", "deco_set_polling"}
+    names = await _tool_names(_hass())
+    assert not names & {*control, "deco_set_instructions"}
+    await instructions.async_set_allow_agent_edit(True)
+    names = await _tool_names(_hass(control=True))
+    assert {*control, "deco_set_instructions"} <= names
+
+
+@pytest.mark.asyncio
+async def test_instructions_change_only_when_allowed(instructions):
+    await instructions.async_set("old")
+    tool = llm_api.SetInstructionsTool()
+    _, error = await _call(_hass(), tool, text="new")
+    assert error
+    assert instructions.text == "old"
+    await instructions.async_set_allow_agent_edit(True)
+    data, error = await _call(_hass(), tool, text="new")
+    assert not error
+    assert data["previous"] == "old"
+    data, _ = await _call(_hass(), llm_api.GetInstructionsTool())
+    assert (data["instructions"], data["written_by_user"]) == ("new", False)
+
+
+@pytest.mark.asyncio
+async def test_reboot_needs_permission_and_known_unit():
+    tool = llm_api.RebootTool()
+    mac = "aa:bb:cc:00:00:ff"
+    for hass, macs in (
+        (_hass(), [mac]),
+        (_hass(control=True), [mac, "00:00:00:00:00:00"]),
+        (_hass(control=True), []),
+    ):
+        _api(hass).async_reboot_decos = AsyncMock()
+        _, error = await _call(hass, tool, macs=macs)
+        assert error
+        _api(hass).async_reboot_decos.assert_not_awaited()
+
+    hass = _hass(control=True)
+    _api(hass).async_reboot_decos = AsyncMock()
+    _, error = await _call(hass, tool, macs=[mac, mac])
+    assert not error
+    _api(hass).async_reboot_decos.assert_awaited_once_with(["AA-BB-CC-00-00-FF"])
+
+
+@pytest.mark.asyncio
+async def test_polling_needs_permission():
+    hass = _hass()
+    _, error = await _call(hass, llm_api.SetPollingTool(), paused=True)
+    assert error
+    assert not hass.data[DOMAIN]["first"][COORDINATOR_DECOS_KEY].paused
+
+    hass = _hass(control=True)
+    data, error = await _call(hass, llm_api.SetPollingTool(), paused=True)
+    assert not error
+    assert data == {"paused": True}
+    assert hass.data[DOMAIN]["first"][COORDINATOR_DECOS_KEY].paused

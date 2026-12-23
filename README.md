@@ -221,16 +221,34 @@ The integration registers a **TP-Link Deco** LLM API in Home Assistant. Add the
 integration and select **TP-Link Deco** (or all APIs) in its options. Reconnect
 the MCP client if it doesn't show the new tools.
 
-| Tool                  | What it does                                                                                            |
-| --------------------- | ------------------------------------------------------------------------------------------------------- |
-| `deco_get_system_log` | Downloads the Deco system log. Filters by severity, text and time, and pages back with `offset`.        |
-| `deco_get_status`     | Deco units, firmware, signal, backhaul, CPU and memory, online client count and polling health.         |
-| `deco_get_clients`    | Clients with name, MAC, IP address, Deco and speed. Matches an address in the log to a name.            |
+| Tool                      | What it does                                                                                     |
+| ------------------------- | ------------------------------------------------------------------------------------------------ |
+| `deco_get_instructions`   | Your standing instructions for AI agents, which they read first.                                 |
+| `deco_get_log_summary`    | Counts the system log per severity, process and kind of message, with the top problems first.    |
+| `deco_get_system_log`     | Downloads the Deco system log. Filters by severity, text and time, and pages back with `offset`. |
+| `deco_get_status`         | Deco units, firmware, signal, backhaul, CPU and memory, online client count and polling health.  |
+| `deco_get_clients`        | Clients with name, MAC, IP address, Deco and speed. Matches an address in the log to a name.     |
+| `deco_get_client_history` | When clients went online or offline or moved to another Deco, and who went offline most.         |
+| `deco_get_wifi`           | Whether the main, guest and IoT WiFi networks are on.                                            |
+| `deco_set_instructions`   | Changes your instructions. Off by default.                                                       |
+| `deco_reboot`             | Reboots Deco units. Off by default.                                                              |
+| `deco_set_polling`        | Pauses or resumes polling. Off by default.                                                       |
 
-The tools only read, and only Home Assistant administrators can use them. The
-log is sent to the AI client you connect. The router's session token is masked,
-but client names, MAC and IP addresses are not. Like the download action below,
-the log tool isn't available on firmware with the legacy encrypted web session.
+Only Home Assistant administrators can use the tools. Write the instructions and
+turn on the last three tools in the integration options. An agent with access to
+Home Assistant's own actions can call `tplink_deco.reboot_deco` regardless of
+these options.
+
+The log is sent to the AI client you connect. The router's session token is
+masked, but client names, MAC and IP addresses are not. Like the download action
+below, the log tools aren't available on firmware with the legacy encrypted web
+session.
+
+The integration records the client history itself, so it works with disabled
+device trackers. It keeps up to 30 days or 5000 events, starting when you install
+this version, in Home Assistant's `.storage` folder. Changes are seen at the
+next poll, and a client that is away for less than the consider home time doesn't
+count as offline.
 
 ---
 
