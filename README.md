@@ -1,6 +1,8 @@
 # TP-Link Deco
 
-> **Maintainer update:** v3.15.3 is my final release for this repository. I'd be glad to see others continue maintaining it here. I'll take development in my own direction at [dkwolf1/ha-deco](https://github.com/dkwolf1/ha-deco), where I'll publish my future releases and provide support. Existing installations do not need to switch to use v3.15.3. To follow my future releases, see the [migration guide](https://github.com/dkwolf1/ha-deco/wiki/Installation#switching-from-the-original-repository). - Dennis (@dkwolf1)
+> **Fork:** This is a fork of [amosyuen/ha-tplink-deco](https://github.com/amosyuen/ha-tplink-deco) v3.15.3 that adds [tools for AI agents over MCP](#-mcp-tools-for-ai-agents), including the Deco system log. The domain is still `tplink_deco`, so existing entries and entities keep working.
+
+> **Upstream maintainer update:** v3.15.3 is my final release for this repository. I'd be glad to see others continue maintaining it here. I'll take development in my own direction at [dkwolf1/ha-deco](https://github.com/dkwolf1/ha-deco), where I'll publish my future releases and provide support. Existing installations do not need to switch to use v3.15.3. To follow my future releases, see the [migration guide](https://github.com/dkwolf1/ha-deco/wiki/Installation#switching-from-the-original-repository). - Dennis (@dkwolf1)
 
 [![GitHub Release](https://img.shields.io/github/v/release/amosyuen/ha-tplink-deco?style=for-the-badge)](https://github.com/amosyuen/ha-tplink-deco/releases)
 [![GitHub Activity](https://img.shields.io/github/commit-activity/y/amosyuen/ha-tplink-deco?style=for-the-badge)](https://github.com/amosyuen/ha-tplink-deco/commits/main)
@@ -209,6 +211,26 @@ warning and stops forwarding until it's reloaded.
 - `tplink_deco.resume_polling`
 - `tplink_deco.reboot_deco`
 - `tplink_deco.download_system_log`
+
+---
+
+## 🤖 MCP tools for AI agents
+
+The integration registers a **TP-Link Deco** LLM API in Home Assistant. Add the
+[Model Context Protocol Server](https://www.home-assistant.io/integrations/mcp_server/)
+integration and select **TP-Link Deco** (or all APIs) in its options. Reconnect
+the MCP client if it doesn't show the new tools.
+
+| Tool                  | What it does                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------- |
+| `deco_get_system_log` | Downloads the Deco system log. Filters by severity, text and time, and pages back with `offset`.        |
+| `deco_get_status`     | Deco units, firmware, signal, backhaul, CPU and memory, online client count and polling health.         |
+| `deco_get_clients`    | Clients with name, MAC, IP address, Deco and speed. Matches an address in the log to a name.            |
+
+The tools only read, and only Home Assistant administrators can use them. The
+log is sent to the AI client you connect. The router's session token is masked,
+but client names, MAC and IP addresses are not. Like the download action below,
+the log tool isn't available on firmware with the legacy encrypted web session.
 
 ---
 

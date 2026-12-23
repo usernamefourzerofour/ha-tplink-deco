@@ -67,6 +67,8 @@ from .coordinator import TpLinkDecoClient
 from .coordinator import TpLinkDecoData
 from .coordinator import TplinkDecoClientUpdateCoordinator
 from .coordinator import TplinkDecoUpdateCoordinator
+from .llm_api import async_remove_llm_api
+from .llm_api import async_setup_llm_api
 from .mobile import TplinkDecoMobileDataUpdateCoordinator
 from .services import async_setup_services
 from .syslog_forwarder import async_remove_syslog_store
@@ -358,6 +360,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
     )
 
     config_entry.async_on_unload(config_entry.add_update_listener(update_listener))
+    async_setup_llm_api(hass)
 
     return True
 
@@ -414,6 +417,8 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
         await deco_coordinator.api.async_logout()
 
     hass.data[DOMAIN].pop(config_entry.entry_id, None)
+    if not hass.data[DOMAIN]:
+        async_remove_llm_api(hass)
     hass.services.async_remove(DOMAIN, SERVICE_PAUSE_POLLING)
     hass.services.async_remove(DOMAIN, SERVICE_RESUME_POLLING)
 

@@ -2,14 +2,14 @@
   "domain": "tplink_deco",
   "name": "TP-Link Deco",
   "categories": ["computers_network.routers_network"],
-  "codeowners": ["@amosyuen"],
+  "codeowners": ["@usernamefourzerofour"],
   "config_flow": true,
   "dependencies": [],
-  "documentation": "https://github.com/amosyuen/ha-tplink-deco",
+  "documentation": "https://github.com/usernamefourzerofour/ha-tplink-deco",
   "integration_type": "hub",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/amosyuen/ha-tplink-deco/issues",
+  "issue_tracker": "https://github.com/usernamefourzerofour/ha-tplink-deco/issues",
   "loggers": ["tplink_deco"],
   "requirements": ["pycryptodome>=3.12.0"],
-  "version": "3.15.3"
+  "version": "3.16.0"
 }
