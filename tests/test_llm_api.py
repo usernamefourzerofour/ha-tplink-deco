@@ -24,6 +24,7 @@ from custom_components.tplink_deco.coordinator import TpLinkDeco
 from custom_components.tplink_deco.coordinator import TpLinkDecoClient
 from custom_components.tplink_deco.coordinator import TpLinkDecoData
 from custom_components.tplink_deco.exceptions import UnsupportedFirmwareException
+from custom_components.tplink_deco.log_analysis import CONTEXT_LINES
 from custom_components.tplink_deco.log_analysis import LogFilter
 from custom_components.tplink_deco.log_analysis import select_log_lines
 from custom_components.tplink_deco.log_analysis import summarize_log
@@ -341,6 +342,55 @@ def test_summary_groups_messages_that_differ_in_variable_parts():
     [other] = data["top_other_messages"]
     assert other["message"] == "ACK <ip> stok=REDACTED"
     assert "abc123" not in str(data)
+
+
+def _severe_log():
+    return "\n".join(
+        [
+            *["Thu Oct 15 18:00:00 2026 daemon.err dhcp: Sending ACK"] * 3,
+            *["Thu Oct 15 18:00:30 2026 daemon.warn upnp: unsupported"] * 5,
+            "Thu Oct 15 18:01:00 2026 user.crit : ntp check",
+            "Thu Oct 15 18:01:30 2026 user.crit : ntp check",
+            "Thu Oct 15 18:02:00 2026 user.emerg : tp215,22[1020]:",
+            "",
+            "Thu Oct 15 18:03:00 2026 daemon.err uhttpd[1]: GET /;stok=abc123/admin",
+            "  continued",
+            "Thu Oct 15 18:03:01 2026 user.emerg : tp215,22[1175]:",
+        ]
+    )
+
+
+def test_summary_lists_severe_messages_first():
+    data = summarize_log(_severe_log(), LogFilter())
+    assert [(p["severity"], p["count"]) for p in data["top_problems"]] == [
+        ("emergency", 2),
+        ("critical", 2),
+        ("warning", 5),
+        ("error", 3),
+        ("error", 1),
+    ]
+    [top] = summarize_log(_severe_log(), LogFilter(), top=1)["top_problems"]
+    assert top["severity"] == "emergency"
+
+
+def test_summary_shows_lines_before_severe_messages():
+    # The filter leaves the lines before out of the counts, not of the context.
+    data = summarize_log(_severe_log(), LogFilter(contains="emerg"))
+    assert data["matching_lines"] == 2
+    [emergency] = data["top_problems"]
+    before = emergency["lines_before_latest"]
+    assert len(before) == CONTEXT_LINES
+    assert before[-2:] == [
+        "Thu Oct 15 18:03:00 2026 daemon.err uhttpd[1]: GET /;stok=REDACTED/admin",
+        "  continued",
+    ]
+
+    data = summarize_log(_severe_log(), LogFilter(contains="dhcp"))
+    assert "lines_before_latest" not in data["top_problems"][0]
+
+    first = "Thu Oct 15 18:00:00 2026 user.emerg : tp215,22[1]:"
+    [emergency] = summarize_log(first, LogFilter())["top_problems"]
+    assert emergency["lines_before_latest"] == []
 
 
 @pytest.mark.asyncio

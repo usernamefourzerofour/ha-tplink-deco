@@ -223,9 +223,12 @@ class GetLogSummaryTool(_LogTool):
     title = "Summarize the Deco system log"
     description = (
         "Download the TP-Link Deco router's own system log and count its lines per"
-        " severity, process and kind of message, with the most frequent problems"
-        " (warning or worse) first. Messages that differ only in numbers, MAC or IP"
-        " addresses are counted together. Use this before deco_get_system_log to see"
+        " severity, process and kind of message. Problems (warning or worse) are listed"
+        " critical or worse first, then by count. Critical or worse messages often"
+        " only hold an undocumented code, so they come with the lines logged just"
+        " before the latest one, which can hint at the cause. Keep level at ALL to"
+        " get those. Messages that differ only in numbers, MAC or IP addresses are"
+        " counted together. Use this before deco_get_system_log to see"
         " what stands out. All filters are optional. Can take several seconds."
     )
     parameters = vol.Schema(

@@ -224,7 +224,7 @@ the MCP client if it doesn't show the new tools.
 | Tool                      | What it does                                                                                     |
 | ------------------------- | ------------------------------------------------------------------------------------------------ |
 | `deco_get_instructions`   | Your standing instructions for AI agents, which they read first.                                 |
-| `deco_get_log_summary`    | Counts the system log per severity, process and kind of message, with the top problems first.    |
+| `deco_get_log_summary`    | Counts the system log per severity, process and kind of message, with critical problems first.   |
 | `deco_get_system_log`     | Downloads the Deco system log. Filters by severity, text and time, and pages back with `offset`. |
 | `deco_get_status`         | Deco units, firmware, signal, backhaul, CPU and memory, online client count and polling health.  |
 | `deco_get_clients`        | Clients with name, MAC, IP address, Deco and speed. Matches an address in the log to a name.     |

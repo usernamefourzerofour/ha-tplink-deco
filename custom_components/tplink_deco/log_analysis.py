@@ -16,6 +16,10 @@ DEFAULT_LOG_LINES = 200
 DEFAULT_TOP_MESSAGES = 20
 # Severities up to and including warning.
 PROBLEM_SEVERITY = SEVERITIES["warning"]
+# Severities up to and including critical. They are rare and often only hold a
+# code, so they are listed first and with the lines logged before them.
+SEVERE_SEVERITY = SEVERITIES["crit"]
+CONTEXT_LINES = 8
 
 SEVERITY_NAMES = (
     "emergency",
@@ -67,6 +71,8 @@ class LogLine(NamedTuple):
     severity: int | None
     process: str | None
     message: str | None
+    # Position among the log's non-empty lines.
+    index: int
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -85,14 +91,12 @@ class LogFilter:
         """
         needles = search_needles(self.contains or "")
         time = None
-        for raw in text.splitlines():
-            if not raw:
-                continue
-            line = LogLine(raw, None, None, None, None)
+        for index, raw in enumerate(_split_lines(text)):
+            line = LogLine(raw, None, None, None, None, index)
             if (parsed := _parse_deco_line(raw)) is not None:
                 header, message = parsed
                 time = header.timestamp
-                line = LogLine(raw, time, header.pri % 8, header.app, message)
+                line = LogLine(raw, time, header.pri % 8, header.app, message, index)
             if self._in_window(time):
                 folded = raw.casefold()
                 if any(needle in folded for needle in needles):
@@ -108,8 +112,8 @@ class LogFilter:
         )
 
 
-def _count_lines(text: str) -> int:
-    return sum(bool(line) for line in text.splitlines())
+def _split_lines(text: str) -> list[str]:
+    return [line for line in text.splitlines() if line]
 
 
 def select_log_lines(
@@ -122,7 +126,7 @@ def select_log_lines(
     matches = [line.text for line in log_filter.lines(text)]
     first, stop, next_offset = page_bounds(len(matches), limit, offset)
     return {
-        "lines_in_log": _count_lines(text),
+        "lines_in_log": len(_split_lines(text)),
         "matching_lines": len(matches),
         "returned_lines": stop - first,
         "next_offset": next_offset,
@@ -136,6 +140,7 @@ class _MessageGroup:
     first: datetime
     last: datetime
     example: str
+    example_index: int
 
 
 def _message_pattern(message: str) -> str:
@@ -147,7 +152,13 @@ def _message_pattern(message: str) -> str:
 def summarize_log(
     text: str, log_filter: LogFilter, top: int = DEFAULT_TOP_MESSAGES
 ) -> dict[str, Any]:
-    """Count the matching lines per severity, process and kind of message."""
+    """Count the matching lines per severity, process and kind of message.
+
+    Critical or worse messages come first, the rest by count. The lines before a
+    critical or worse message are taken from the whole log, also when the filter
+    leaves them out.
+    """
+    all_lines = _split_lines(text)
     severities: Counter[int] = Counter()
     processes: Counter[str] = Counter()
     groups: dict[tuple[int, str, str], _MessageGroup] = {}
@@ -164,14 +175,26 @@ def summarize_log(
         message = redact(line.message)
         key = (line.severity, line.process, _message_pattern(message))
         if (group := groups.get(key)) is None:
-            groups[key] = _MessageGroup(1, line.time, line.time, message)
+            groups[key] = _MessageGroup(1, line.time, line.time, message, line.index)
         else:
             group.count += 1
             group.first = min(group.first, line.time)
             group.last = max(group.last, line.time)
             group.example = message
+            group.example_index = line.index
 
-    ranked = sorted(groups.items(), key=lambda item: -item[1].count)
+    # Every severity below critical gets the same rank, so count decides there.
+    ranked = sorted(
+        groups.items(),
+        key=lambda item: (min(item[0][0], SEVERE_SEVERITY + 1), -item[1].count),
+    )
+
+    def context(severity: int, group: _MessageGroup) -> dict[str, list[str]]:
+        if severity > SEVERE_SEVERITY:
+            return {}
+        stop = group.example_index
+        before = all_lines[max(0, stop - CONTEXT_LINES) : stop]
+        return {"lines_before_latest": [redact(line) for line in before]}
 
     def shape(items: list) -> list[dict[str, Any]]:
         return [
@@ -183,12 +206,13 @@ def summarize_log(
                 "latest_example": group.example,
                 "first": group.first.isoformat(),
                 "last": group.last.isoformat(),
+                **context(severity, group),
             }
             for (severity, process, pattern), group in items[:top]
         ]
 
     return {
-        "lines_in_log": _count_lines(text),
+        "lines_in_log": len(all_lines),
         "matching_lines": matching,
         "lines_without_timestamp": matching - severities.total(),
         "oldest": first.isoformat() if first else None,
