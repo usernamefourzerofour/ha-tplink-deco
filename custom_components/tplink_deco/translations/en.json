@@ -73,12 +73,14 @@
           "syslog_protocol": "Syslog protocol",
           "syslog_log_level": "Minimum system log level to forward",
           "syslog_interval": "Syslog forwarding interval in seconds",
+          "agent_users": "Users who can use the tools",
           "agent_control": "Let AI agents reboot Decos and pause polling",
           "agent_instructions": "Standing instructions for AI agents",
           "agent_edit_instructions": "Let AI agents change the instructions",
           "agent_restore_instructions": "Restore the previous instructions"
         },
         "data_description": {
+          "agent_users": "Administrators always can. Choose the AI agent's own user here. To change it later, open these options again; no restart is needed. Shared by all Deco entries.",
           "agent_control": "Applies to the tools for MCP and Assist. Off by default.",
           "agent_instructions": "Handed to agents before they use the Deco tools. Shared by all Deco entries."
         }

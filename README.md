@@ -234,7 +234,8 @@ the MCP client if it doesn't show the new tools.
 | `deco_reboot`             | Reboots Deco units. Off by default.                                                              |
 | `deco_set_polling`        | Pauses or resumes polling. Off by default.                                                       |
 
-Only Home Assistant administrators can use the tools. Write the instructions and
+Home Assistant administrators can use the tools, and so can the other users you
+choose in the integration options. Write the instructions and
 turn on the last three tools in the integration options. An agent with access to
 Home Assistant's own actions can call `tplink_deco.reboot_deco` regardless of
 these options.

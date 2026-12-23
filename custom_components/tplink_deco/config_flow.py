@@ -22,10 +22,12 @@ from .__init__ import async_create_and_refresh_coordinators
 from .agent_instructions import AgentInstructions
 from .agent_instructions import MAX_INSTRUCTIONS_LENGTH
 from .agent_instructions import async_get_instructions
+from .agent_instructions import async_user_options
 from .const import CONF_AGENT_CONTROL
 from .const import CONF_AGENT_EDIT_INSTRUCTIONS
 from .const import CONF_AGENT_INSTRUCTIONS
 from .const import CONF_AGENT_RESTORE_INSTRUCTIONS
+from .const import CONF_AGENT_USERS
 from .const import CONF_CLIENT_POSTFIX
 from .const import CONF_CLIENT_PREFIX
 from .const import CONF_DECO_POSTFIX
@@ -252,9 +254,24 @@ def _get_agent_schema(
     data: dict[str:Any],
     instructions: AgentInstructions,
     submitted: dict[str:Any],
+    users: dict[str, str],
 ) -> dict:
     """Return the options for AI agents. The instructions are not entry data."""
+    chosen = submitted.get(CONF_AGENT_USERS, instructions.users)
     schema = {
+        vol.Optional(
+            CONF_AGENT_USERS,
+            default=[user_id for user_id in chosen if user_id in users],
+        ): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=[
+                    selector.SelectOptionDict(value=user_id, label=name)
+                    for user_id, name in users.items()
+                ],
+                multiple=True,
+                mode=selector.SelectSelectorMode.LIST,
+            )
+        ),
         vol.Required(
             CONF_AGENT_CONTROL,
             default=data.get(CONF_AGENT_CONTROL, DEFAULT_AGENT_CONTROL),
@@ -287,6 +304,7 @@ def _pop_agent_input(user_input: dict[str:Any]) -> dict[str:Any]:
             CONF_AGENT_INSTRUCTIONS,
             CONF_AGENT_EDIT_INSTRUCTIONS,
             CONF_AGENT_RESTORE_INSTRUCTIONS,
+            CONF_AGENT_USERS,
         )
         if key in user_input
     }
@@ -310,6 +328,7 @@ async def _async_save_agent_input(
     allow_edit = agent_input.get(CONF_AGENT_EDIT_INSTRUCTIONS, False)
     if allow_edit != instructions.allow_agent_edit:
         await instructions.async_set_allow_agent_edit(allow_edit)
+    await instructions.async_set_users(agent_input.get(CONF_AGENT_USERS, []))
 
 
 async def _async_test_credentials(hass: HomeAssistant, data: dict[str:Any]):
@@ -452,7 +471,12 @@ class TplinkDecoOptionsFlowHandler(config_entries.OptionsFlow):
             data_schema=vol.Schema(
                 {
                     **_get_schema(self.data),
-                    **_get_agent_schema(self.data, instructions, agent_input),
+                    **_get_agent_schema(
+                        self.data,
+                        instructions,
+                        agent_input,
+                        await async_user_options(self.hass),
+                    ),
                 }
             ),
             errors=self._errors,

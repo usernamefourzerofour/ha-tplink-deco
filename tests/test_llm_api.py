@@ -109,8 +109,8 @@ def _hass(*entry_ids, log=LOG, control=False):
         for entry_id in entry_ids or ("first",)
     }
     users = {
-        "admin": SimpleNamespace(is_active=True, is_admin=True),
-        "guest": SimpleNamespace(is_active=True, is_admin=False),
+        "admin": SimpleNamespace(id="admin", is_active=True, is_admin=True),
+        "guest": SimpleNamespace(id="guest", is_active=True, is_admin=False),
     }
     return SimpleNamespace(
         data={DOMAIN: {entry_id: _entry_data(log) for entry_id in entries}},
@@ -173,6 +173,23 @@ async def test_tools_require_admin(tool, user_id):
     assert error
     assert list(data) == ["error"]
     _api(hass).async_get_system_log.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("users", "allowed"), [(["guest"], True), (["someone-else"], False)]
+)
+async def test_chosen_user_can_use_the_tools(instructions, users, allowed):
+    hass = _hass()
+    await instructions.async_set_allow_agent_edit(True)
+    await instructions.async_set_users(users)
+    _, error = await _call(hass, llm_api.GetSystemLogTool(), user_id="guest")
+    assert error is not allowed
+    _, error = await _call(
+        hass, llm_api.SetInstructionsTool(), user_id="guest", text="Be brief."
+    )
+    assert error is not allowed
+    assert (instructions.text == "Be brief.") is allowed
 
 
 @pytest.mark.asyncio

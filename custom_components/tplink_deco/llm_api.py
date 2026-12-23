@@ -99,10 +99,10 @@ def _result(data: dict[str, Any], *, error: bool = False) -> Any:
     return _TOOL_RESULT(data=data, error=error)
 
 
-async def _async_is_admin(hass: HomeAssistant, llm_context: llm.LLMContext) -> bool:
+async def _async_may_use(hass: HomeAssistant, llm_context: llm.LLMContext) -> bool:
     user_id = llm_context.context.user_id if llm_context.context else None
     user = await hass.auth.async_get_user(user_id) if user_id else None
-    return user is not None and user.is_active and user.is_admin
+    return (await async_get_instructions(hass)).may_use(user)
 
 
 def _parse_time(args: dict[str, Any], key: str) -> datetime | None:
@@ -132,10 +132,13 @@ class _DecoTool(llm.Tool):
         tool_input: llm.ToolInput,
         llm_context: llm.LLMContext,
     ) -> Any:
-        """Run the tool for an administrator."""
-        if not await _async_is_admin(hass, llm_context):
+        """Run the tool for an administrator or a chosen user."""
+        if not await _async_may_use(hass, llm_context):
             return _result(
-                {"error": "Only Home Assistant administrators can use TP-Link Deco."},
+                {
+                    "error": "Only Home Assistant administrators and the users chosen in "
+                    "the options can use TP-Link Deco."
+                },
                 error=True,
             )
         try:
