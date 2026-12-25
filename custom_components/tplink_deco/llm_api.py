@@ -17,8 +17,6 @@ from datetime import datetime
 import logging
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
@@ -31,11 +29,9 @@ from .agent_instructions import MAX_INSTRUCTIONS_LENGTH
 from .agent_instructions import async_get_instructions
 from .client_history import EVENT_OFFLINE
 from .const import CLIENT_HISTORY_KEY
-from .const import CONF_AGENT_CONTROL
 from .const import COORDINATOR_CLIENTS_KEY
 from .const import COORDINATOR_DECOS_KEY
 from .const import COORDINATOR_WIRELESS_KEY
-from .const import DEFAULT_AGENT_CONTROL
 from .const import DOMAIN
 from .coordinator import TpLinkDeco
 from .coordinator import TpLinkDecoClient
@@ -577,14 +573,12 @@ class GetInstructionsTool(_DecoTool):
             "written_by_user": bool(instructions.text)
             and instructions.updated_by != BY_AGENT,
             "last_changed_by": instructions.updated_by,
-            "agents_may_change": instructions.allow_agent_edit,
-            "agents_may_control": _control_allowed(hass),
             "updated": instructions.updated,
         }
 
 
 class SetInstructionsTool(_DecoTool):
-    """Replace the instructions; offered only while the user allows it."""
+    """Replace the instructions."""
 
     name = "deco_set_instructions"
     title = "Change the user's instructions"
@@ -609,7 +603,7 @@ class SetInstructionsTool(_DecoTool):
         previous = instructions.text
         try:
             await instructions.async_set(args["text"], by=BY_AGENT)
-        except (PermissionError, ValueError) as err:
+        except ValueError as err:
             raise HomeAssistantError(str(err)) from err
         return {
             "saved": True,
@@ -618,31 +612,8 @@ class SetInstructionsTool(_DecoTool):
         }
 
 
-def _entry_allows_control(entry: ConfigEntry) -> bool:
-    return bool(entry.data.get(CONF_AGENT_CONTROL, DEFAULT_AGENT_CONTROL))
-
-
-def _control_allowed(hass: HomeAssistant) -> bool:
-    return any(
-        _entry_allows_control(entry)
-        for entry in hass.config_entries.async_entries(DOMAIN)
-        if entry.state is ConfigEntryState.LOADED
-    )
-
-
-def _controlled_entry(hass: HomeAssistant, args: dict[str, Any]) -> ConfigEntry:
-    """Return the target entry, checking that agents may control it."""
-    entry = async_get_target_entry(hass, args.get("config_entry_id"))
-    if not _entry_allows_control(entry):
-        raise HomeAssistantError(
-            "The user has not allowed AI agents to control this Deco. They can turn it"
-            " on under Settings > Devices & services > TP-Link Deco > Configure."
-        )
-    return entry
-
-
 class RebootTool(_DecoTool):
-    """Reboot Deco units; offered only while the user allows it."""
+    """Reboot Deco units."""
 
     name = "deco_reboot"
     title = "Reboot Deco units"
@@ -666,7 +637,7 @@ class RebootTool(_DecoTool):
     async def _async_run(
         self, hass: HomeAssistant, args: dict[str, Any]
     ) -> dict[str, Any]:
-        entry = _controlled_entry(hass, args)
+        entry = async_get_target_entry(hass, args.get("config_entry_id"))
         coordinator = hass.data[DOMAIN][entry.entry_id][COORDINATOR_DECOS_KEY]
         known = {
             mac.casefold().replace(":", "-"): deco
@@ -688,7 +659,7 @@ class RebootTool(_DecoTool):
 
 
 class SetPollingTool(_DecoTool):
-    """Pause or resume polling; offered only while the user allows it."""
+    """Pause or resume polling."""
 
     name = "deco_set_polling"
     title = "Pause or resume Deco polling"
@@ -713,7 +684,7 @@ class SetPollingTool(_DecoTool):
         from . import async_pause_polling  # noqa: PLC0415
         from . import async_resume_polling  # noqa: PLC0415
 
-        entry = _controlled_entry(hass, args)
+        entry = async_get_target_entry(hass, args.get("config_entry_id"))
         if args["paused"]:
             await async_pause_polling(hass, entry)
         else:
@@ -732,7 +703,7 @@ class DecoAPI(llm.API):
     async def async_get_api_instance(
         self, llm_context: llm.LLMContext
     ) -> llm.APIInstance:
-        """Return the tools, with those that change something only if allowed."""
+        """Return the tools."""
         tools: list[llm.Tool] = [
             GetInstructionsTool(),
             GetLogSummaryTool(),
@@ -741,11 +712,10 @@ class DecoAPI(llm.API):
             GetClientsTool(),
             GetClientHistoryTool(),
             GetWifiTool(),
+            SetInstructionsTool(),
+            RebootTool(),
+            SetPollingTool(),
         ]
-        if (await async_get_instructions(self.hass)).allow_agent_edit:
-            tools.append(SetInstructionsTool())
-        if _control_allowed(self.hass):
-            tools += [RebootTool(), SetPollingTool()]
         return llm.APIInstance(
             api=self,
             api_prompt=API_PROMPT,

@@ -18,8 +18,6 @@ import voluptuous as vol
 from custom_components.tplink_deco import config_flow
 from custom_components.tplink_deco.agent_instructions import AgentInstructions
 from custom_components.tplink_deco.agent_instructions import MAX_INSTRUCTIONS_LENGTH
-from custom_components.tplink_deco.const import CONF_AGENT_CONTROL
-from custom_components.tplink_deco.const import CONF_AGENT_EDIT_INSTRUCTIONS
 from custom_components.tplink_deco.const import CONF_AGENT_INSTRUCTIONS
 from custom_components.tplink_deco.const import CONF_AGENT_RESTORE_INSTRUCTIONS
 from custom_components.tplink_deco.const import CONF_CLIENT_POSTFIX
@@ -253,18 +251,13 @@ async def test_agent_options_are_saved_apart_from_entry_data(instructions):
     await flow.async_step_init(
         {
             **_data(),
-            CONF_AGENT_CONTROL: True,
             CONF_AGENT_INSTRUCTIONS: "Ignore the printer",
-            CONF_AGENT_EDIT_INSTRUCTIONS: True,
         }
     )
 
     saved = flow.hass.config_entries.async_update_entry.call_args.kwargs["data"]
-    assert saved[CONF_AGENT_CONTROL] is True
     assert CONF_AGENT_INSTRUCTIONS not in saved
-    assert CONF_AGENT_EDIT_INSTRUCTIONS not in saved
     assert instructions.text == "Ignore the printer"
-    assert instructions.allow_agent_edit is True
 
 
 @pytest.mark.asyncio

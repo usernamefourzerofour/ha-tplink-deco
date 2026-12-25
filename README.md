@@ -230,9 +230,9 @@ the MCP client if it doesn't show the new tools.
 | `deco_get_clients`        | Clients with name, MAC, IP address, Deco and speed. Matches an address in the log to a name.     |
 | `deco_get_client_history` | When clients went online or offline or moved to another Deco, and who went offline most.         |
 | `deco_get_wifi`           | Whether the main, guest and IoT WiFi networks are on.                                            |
-| `deco_set_instructions`   | Changes your instructions. Off by default.                                                       |
-| `deco_reboot`             | Reboots Deco units. Off by default.                                                              |
-| `deco_set_polling`        | Pauses or resumes polling. Off by default.                                                       |
+| `deco_set_instructions`   | Changes your instructions.                                                                       |
+| `deco_reboot`             | Reboots Deco units.                                                                              |
+| `deco_set_polling`        | Pauses or resumes polling.                                                                       |
 
 Only Home Assistant administrators can use the tools. To give them to another
 user, for example the one your AI agent signs in as, use
@@ -242,11 +242,16 @@ TP-Link Deco, and give the user access on its page. This needs Home Assistant
 2026.11 or later. If you select TP-Link Deco directly on such a version, the MCP
 server refuses all users who are not administrators.
 
-Before version 3.18.0 you chose the users in the integration options. That list is
-no longer used. Write the instructions and
-turn on the last three tools in the integration options. An agent with access to
-Home Assistant's own actions can call `tplink_deco.reboot_deco` regardless of
-these options.
+The last three tools change something, and `deco_reboot` can take your network
+down. Before version 3.19.0 they were off until you turned them on in the
+integration options, and before 3.18.0 you also chose the users there. Now you
+choose in ha-mcp-access-control: a user with *Read only* doesn't get them, and you
+can tick the tools one by one. **Check this before you update.** An administrator
+who connects an agent directly gets all the tools. The *Read-only* option of the
+MCP Server leaves out the ones that change something.
+
+You write the instructions in the integration options. An agent with access to
+Home Assistant's own actions can call `tplink_deco.reboot_deco` regardless.
 
 The log is sent to the AI client you connect. The router's session token is
 masked, but client names, MAC and IP addresses are not. Like the download action

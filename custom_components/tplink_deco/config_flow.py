@@ -22,8 +22,6 @@ from .__init__ import async_create_and_refresh_coordinators
 from .agent_instructions import AgentInstructions
 from .agent_instructions import MAX_INSTRUCTIONS_LENGTH
 from .agent_instructions import async_get_instructions
-from .const import CONF_AGENT_CONTROL
-from .const import CONF_AGENT_EDIT_INSTRUCTIONS
 from .const import CONF_AGENT_INSTRUCTIONS
 from .const import CONF_AGENT_RESTORE_INSTRUCTIONS
 from .const import CONF_CLIENT_POSTFIX
@@ -46,7 +44,6 @@ from .const import COORDINATOR_CLIENTS_KEY
 from .const import COORDINATOR_DECOS_KEY
 from .const import COORDINATOR_MOBILE_KEY
 from .const import COORDINATOR_WIRELESS_KEY
-from .const import DEFAULT_AGENT_CONTROL
 from .const import DEFAULT_CONSIDER_HOME
 from .const import DEFAULT_DECO_POSTFIX
 from .const import DEFAULT_EXPOSE_WIFI_SSIDS
@@ -249,16 +246,11 @@ def _ensure_user_input_optionals(data: dict[str:Any]) -> None:
 
 
 def _get_agent_schema(
-    data: dict[str:Any],
     instructions: AgentInstructions,
     submitted: dict[str:Any],
 ) -> dict:
     """Return the options for AI agents. The instructions are not entry data."""
     schema = {
-        vol.Required(
-            CONF_AGENT_CONTROL,
-            default=data.get(CONF_AGENT_CONTROL, DEFAULT_AGENT_CONTROL),
-        ): bool,
         vol.Optional(
             CONF_AGENT_INSTRUCTIONS,
             description={
@@ -267,12 +259,6 @@ def _get_agent_schema(
                 )
             },
         ): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
-        vol.Required(
-            CONF_AGENT_EDIT_INSTRUCTIONS,
-            default=submitted.get(
-                CONF_AGENT_EDIT_INSTRUCTIONS, instructions.allow_agent_edit
-            ),
-        ): bool,
     }
     if instructions.history:
         schema[vol.Optional(CONF_AGENT_RESTORE_INSTRUCTIONS, default=False)] = bool
@@ -285,7 +271,6 @@ def _pop_agent_input(user_input: dict[str:Any]) -> dict[str:Any]:
         key: user_input.pop(key)
         for key in (
             CONF_AGENT_INSTRUCTIONS,
-            CONF_AGENT_EDIT_INSTRUCTIONS,
             CONF_AGENT_RESTORE_INSTRUCTIONS,
         )
         if key in user_input
@@ -307,9 +292,6 @@ async def _async_save_agent_input(
     else:
         # The frontend leaves out a text field that was cleared.
         await instructions.async_set(agent_input.get(CONF_AGENT_INSTRUCTIONS, ""))
-    allow_edit = agent_input.get(CONF_AGENT_EDIT_INSTRUCTIONS, False)
-    if allow_edit != instructions.allow_agent_edit:
-        await instructions.async_set_allow_agent_edit(allow_edit)
 
 
 async def _async_test_credentials(hass: HomeAssistant, data: dict[str:Any]):
@@ -453,7 +435,6 @@ class TplinkDecoOptionsFlowHandler(config_entries.OptionsFlow):
                 {
                     **_get_schema(self.data),
                     **_get_agent_schema(
-                        self.data,
                         instructions,
                         agent_input,
                     ),

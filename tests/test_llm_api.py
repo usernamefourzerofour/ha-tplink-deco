@@ -16,7 +16,6 @@ import pytest
 from custom_components.tplink_deco import llm_api
 from custom_components.tplink_deco.agent_instructions import AgentInstructions
 from custom_components.tplink_deco.const import CLIENT_HISTORY_KEY
-from custom_components.tplink_deco.const import CONF_AGENT_CONTROL
 from custom_components.tplink_deco.const import COORDINATOR_CLIENTS_KEY
 from custom_components.tplink_deco.const import COORDINATOR_DECOS_KEY
 from custom_components.tplink_deco.const import COORDINATOR_WIRELESS_KEY
@@ -99,14 +98,14 @@ async def _run_executor_job(target, *args):
     return target(*args)
 
 
-def _hass(*entry_ids, log=LOG, control=False):
+def _hass(*entry_ids, log=LOG):
     entries = {
         entry_id: SimpleNamespace(
             entry_id=entry_id,
             domain=DOMAIN,
             state=ConfigEntryState.LOADED,
             title=entry_id.title(),
-            data={CONF_AGENT_CONTROL: control},
+            data={},
         )
         for entry_id in entry_ids or ("first",)
     }
@@ -479,23 +478,22 @@ async def _tool_names(hass):
 
 
 @pytest.mark.asyncio
-async def test_changing_tools_are_offered_only_when_allowed(instructions):
-    control = {"deco_reboot", "deco_set_polling"}
-    names = await _tool_names(_hass())
-    assert not names & {*control, "deco_set_instructions"}
-    await instructions.async_set_allow_agent_edit(True)
-    names = await _tool_names(_hass(control=True))
-    assert {*control, "deco_set_instructions"} <= names
+async def test_changing_tools_say_that_they_change_something():
+    """ha-mcp-access-control and the MCP server's read-only option go by this."""
+    if llm_api._TOOL_ANNOTATIONS is None:
+        pytest.skip("this Home Assistant has no annotations")
+    api = await llm_api.DecoAPI(_hass()).async_get_api_instance(None)
+    assert {t.name for t in api.tools if not t.annotations.read_only} == {
+        "deco_reboot",
+        "deco_set_polling",
+        "deco_set_instructions",
+    }
 
 
 @pytest.mark.asyncio
-async def test_instructions_change_only_when_allowed(instructions):
+async def test_an_agent_changes_the_instructions(instructions):
     await instructions.async_set("old")
     tool = llm_api.SetInstructionsTool()
-    _, error = await _call(_hass(), tool, text="new")
-    assert error
-    assert instructions.text == "old"
-    await instructions.async_set_allow_agent_edit(True)
     data, error = await _call(_hass(), tool, text="new")
     assert not error
     assert data["previous"] == "old"
@@ -504,20 +502,19 @@ async def test_instructions_change_only_when_allowed(instructions):
 
 
 @pytest.mark.asyncio
-async def test_reboot_needs_permission_and_known_unit():
+async def test_reboot_needs_a_known_unit():
     tool = llm_api.RebootTool()
     mac = "aa:bb:cc:00:00:ff"
     for hass, macs in (
-        (_hass(), [mac]),
-        (_hass(control=True), [mac, "00:00:00:00:00:00"]),
-        (_hass(control=True), []),
+        (_hass(), [mac, "00:00:00:00:00:00"]),
+        (_hass(), []),
     ):
         _api(hass).async_reboot_decos = AsyncMock()
         _, error = await _call(hass, tool, macs=macs)
         assert error
         _api(hass).async_reboot_decos.assert_not_awaited()
 
-    hass = _hass(control=True)
+    hass = _hass()
     _api(hass).async_reboot_decos = AsyncMock()
     _, error = await _call(hass, tool, macs=[mac, mac])
     assert not error
@@ -525,13 +522,8 @@ async def test_reboot_needs_permission_and_known_unit():
 
 
 @pytest.mark.asyncio
-async def test_polling_needs_permission():
+async def test_polling_can_be_paused():
     hass = _hass()
-    _, error = await _call(hass, llm_api.SetPollingTool(), paused=True)
-    assert error
-    assert not hass.data[DOMAIN]["first"][COORDINATOR_DECOS_KEY].paused
-
-    hass = _hass(control=True)
     data, error = await _call(hass, llm_api.SetPollingTool(), paused=True)
     assert not error
     assert data == {"paused": True}

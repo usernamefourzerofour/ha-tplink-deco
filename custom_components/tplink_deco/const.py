@@ -14,7 +14,6 @@ COORDINATOR_MOBILE_KEY = "mobile_data"
 COORDINATOR_WIRELESS_KEY = "wireless"
 SYSLOG_FORWARDER_KEY = "syslog_forwarder"
 
-DEFAULT_AGENT_CONTROL = False
 DEFAULT_CONSIDER_HOME = DEFAULT_CONSIDER_HOME_SPAN.total_seconds()
 DEFAULT_DECO_POSTFIX = "Deco"
 DEFAULT_EXPOSE_WIFI_SSIDS = False
@@ -56,8 +55,6 @@ ATTR_UP_KILOBYTES_PER_S = "up_kilobytes_per_s"
 ATTR_UI_DEVICE_NAME = "ui_device_name"
 
 # Config
-CONF_AGENT_CONTROL = "agent_control"
-CONF_AGENT_EDIT_INSTRUCTIONS = "agent_edit_instructions"
 CONF_AGENT_INSTRUCTIONS = "agent_instructions"
 CONF_AGENT_RESTORE_INSTRUCTIONS = "agent_restore_instructions"
 CONF_CLIENT_PREFIX = "client_prefix"
