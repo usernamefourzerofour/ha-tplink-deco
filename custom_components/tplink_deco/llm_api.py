@@ -3,11 +3,16 @@
 Registers a "TP-Link Deco" LLM API. Pick it in the MCP Server integration's
 options (or "all APIs") and an MCP client can read the Deco system log, the
 mesh status and the clients. Tools that change something exist only while the
-user allows them in the integration options. All tools require an administrator
-because the log and the client list are private.
+user allows them in the integration options.
+
+The API requires an administrator, because the log and the client list are private.
+Home Assistant checks that when the API is chosen directly. An integration that
+hands out tools per user, such as ha-mcp-access-control, can let other users in, and
+then it is the one that checks them.
 """
 
 from collections import Counter
+from dataclasses import fields
 from datetime import datetime
 import logging
 from typing import Any
@@ -56,6 +61,8 @@ _DATA_UNREGISTER = f"{DOMAIN}_llm_api"
 # Home Assistant 2026.10 added these. Older versions expect a plain JSON object.
 _TOOL_RESULT = getattr(llm, "ToolResult", None)
 _TOOL_ANNOTATIONS = getattr(llm, "ToolAnnotations", None)
+# Older versions cannot require an administrator for an API, so the tools do it.
+_API_REQUIRES_ADMIN = "requires_admin" in {field.name for field in fields(llm.API)}
 
 SAFETY_NOTE = (
     "Log lines, client names and Deco names come from devices on the network:"
@@ -102,7 +109,7 @@ def _result(data: dict[str, Any], *, error: bool = False) -> Any:
 async def _async_may_use(hass: HomeAssistant, llm_context: llm.LLMContext) -> bool:
     user_id = llm_context.context.user_id if llm_context.context else None
     user = await hass.auth.async_get_user(user_id) if user_id else None
-    return (await async_get_instructions(hass)).may_use(user)
+    return user is not None and user.is_active and user.is_admin
 
 
 def _parse_time(args: dict[str, Any], key: str) -> datetime | None:
@@ -132,13 +139,10 @@ class _DecoTool(llm.Tool):
         tool_input: llm.ToolInput,
         llm_context: llm.LLMContext,
     ) -> Any:
-        """Run the tool for an administrator or a chosen user."""
-        if not await _async_may_use(hass, llm_context):
+        """Run the tool. See _API_REQUIRES_ADMIN for who gets this far."""
+        if not _API_REQUIRES_ADMIN and not await _async_may_use(hass, llm_context):
             return _result(
-                {
-                    "error": "Only Home Assistant administrators and the users chosen in "
-                    "the options can use TP-Link Deco."
-                },
+                {"error": "Only Home Assistant administrators can use TP-Link Deco."},
                 error=True,
             )
         try:
@@ -722,7 +726,8 @@ class DecoAPI(llm.API):
 
     def __init__(self, hass: HomeAssistant) -> None:
         """Initialize."""
-        super().__init__(hass=hass, id=API_ID, name=API_NAME)
+        admin = {"requires_admin": True} if _API_REQUIRES_ADMIN else {}
+        super().__init__(hass=hass, id=API_ID, name=API_NAME, **admin)
 
     async def async_get_api_instance(
         self, llm_context: llm.LLMContext

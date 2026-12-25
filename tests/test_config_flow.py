@@ -22,7 +22,6 @@ from custom_components.tplink_deco.const import CONF_AGENT_CONTROL
 from custom_components.tplink_deco.const import CONF_AGENT_EDIT_INSTRUCTIONS
 from custom_components.tplink_deco.const import CONF_AGENT_INSTRUCTIONS
 from custom_components.tplink_deco.const import CONF_AGENT_RESTORE_INSTRUCTIONS
-from custom_components.tplink_deco.const import CONF_AGENT_USERS
 from custom_components.tplink_deco.const import CONF_CLIENT_POSTFIX
 from custom_components.tplink_deco.const import CONF_CLIENT_PREFIX
 from custom_components.tplink_deco.const import CONF_DECO_POSTFIX
@@ -73,18 +72,6 @@ def _flow(kind):
         flow.handler = entry.entry_id
     flow.flow_id = "test-flow"
     flow.hass = MagicMock()
-    flow.hass.auth.async_get_users = AsyncMock(
-        return_value=[
-            SimpleNamespace(
-                id=name,
-                name=name.title(),
-                is_active=True,
-                system_generated=False,
-                is_admin=name == "admin",
-            )
-            for name in ("admin", "agent", "guest")
-        ]
-    )
     flow.hass.config_entries.async_get_known_entry.return_value = entry
     flow.async_create_entry = MagicMock(return_value={"type": "create_entry"})
     return flow, entry
@@ -269,7 +256,6 @@ async def test_agent_options_are_saved_apart_from_entry_data(instructions):
             CONF_AGENT_CONTROL: True,
             CONF_AGENT_INSTRUCTIONS: "Ignore the printer",
             CONF_AGENT_EDIT_INSTRUCTIONS: True,
-            CONF_AGENT_USERS: ["agent"],
         }
     )
 
@@ -279,21 +265,6 @@ async def test_agent_options_are_saved_apart_from_entry_data(instructions):
     assert CONF_AGENT_EDIT_INSTRUCTIONS not in saved
     assert instructions.text == "Ignore the printer"
     assert instructions.allow_agent_edit is True
-    assert CONF_AGENT_USERS not in saved
-    assert instructions.users == ["agent"]
-
-
-@pytest.mark.asyncio
-async def test_users_who_are_not_administrators_can_be_chosen(instructions):
-    await instructions.async_set_users(["agent", "deleted-user"])
-    flow, _entry = _flow("options")
-    schema = (await flow.async_step_init())["data_schema"].schema
-    key = next(key for key in schema if key == CONF_AGENT_USERS)
-    assert [option["value"] for option in schema[key].config["options"]] == [
-        "agent",
-        "guest",
-    ]
-    assert key.default() == ["agent"]
 
 
 @pytest.mark.asyncio

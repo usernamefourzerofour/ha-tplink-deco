@@ -234,8 +234,16 @@ the MCP client if it doesn't show the new tools.
 | `deco_reboot`             | Reboots Deco units. Off by default.                                                              |
 | `deco_set_polling`        | Pauses or resumes polling. Off by default.                                                       |
 
-Home Assistant administrators can use the tools, and so can the other users you
-choose in the integration options. Write the instructions and
+Only Home Assistant administrators can use the tools. To give them to another
+user, for example the one your AI agent signs in as, use
+[ha-mcp-access-control](https://github.com/usernamefourzerofour/ha-mcp-access-control)
+0.3.0 or later: select that integration in the MCP Server options instead of
+TP-Link Deco, and give the user access on its page. This needs Home Assistant
+2026.11 or later. If you select TP-Link Deco directly on such a version, the MCP
+server refuses all users who are not administrators.
+
+Before version 3.18.0 you chose the users in the integration options. That list is
+no longer used. Write the instructions and
 turn on the last three tools in the integration options. An agent with access to
 Home Assistant's own actions can call `tplink_deco.reboot_deco` regardless of
 these options.

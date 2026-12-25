@@ -8,6 +8,8 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.exceptions import Unauthorized
+from homeassistant.helpers import llm
 from homeassistant.util import dt as dt_util
 import pytest
 
@@ -167,7 +169,8 @@ async def _call(hass, tool, user_id="admin", **args):
         llm_api.SetPollingTool,
     ],
 )
-async def test_tools_require_admin(tool, user_id):
+async def test_tools_require_admin_on_older_versions(monkeypatch, tool, user_id):
+    monkeypatch.setattr(llm_api, "_API_REQUIRES_ADMIN", False)
     hass = _hass()
     data, error = await _call(hass, tool(), user_id=user_id)
     assert error
@@ -176,20 +179,42 @@ async def test_tools_require_admin(tool, user_id):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("users", "allowed"), [(["guest"], True), (["someone-else"], False)]
+@pytest.mark.skipif(
+    not llm_api._API_REQUIRES_ADMIN, reason="Home Assistant cannot require it"
 )
-async def test_chosen_user_can_use_the_tools(instructions, users, allowed):
+async def test_api_requires_admin():
+    """Home Assistant refuses other users when the API is chosen directly."""
     hass = _hass()
-    await instructions.async_set_allow_agent_edit(True)
-    await instructions.async_set_users(users)
-    _, error = await _call(hass, llm_api.GetSystemLogTool(), user_id="guest")
-    assert error is not allowed
-    _, error = await _call(
-        hass, llm_api.SetInstructionsTool(), user_id="guest", text="Be brief."
-    )
-    assert error is not allowed
-    assert (instructions.text == "Be brief.") is allowed
+    api = llm_api.DecoAPI(hass)
+    assert api.requires_admin is True
+    for user_id, allowed in (("admin", True), ("guest", False), (None, False)):
+        context = SimpleNamespace(context=SimpleNamespace(user_id=user_id))
+        if allowed:
+            assert (await llm.async_get_authorized_api_instance(api, context)).tools
+        else:
+            with pytest.raises(Unauthorized):
+                await llm.async_get_authorized_api_instance(api, context)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    not llm_api._API_REQUIRES_ADMIN, reason="Home Assistant cannot require it"
+)
+async def test_tools_leave_the_user_to_whoever_hands_them_out():
+    _, error = await _call(_hass(), llm_api.GetSystemLogTool(), user_id="guest")
+    assert not error
+
+
+@pytest.mark.asyncio
+async def test_users_chosen_in_an_earlier_version_are_dropped():
+    store = SimpleNamespace(data={"text": "Hi", "users": ["guest"]})
+    store.async_load = AsyncMock(side_effect=lambda: store.data)
+    store.async_save = AsyncMock(side_effect=lambda data: setattr(store, "data", data))
+    instructions = AgentInstructions(MagicMock(), store)
+    await instructions.async_load()
+    assert instructions.text == "Hi"
+    await instructions.async_set("Hello")
+    assert "users" not in store.data
 
 
 @pytest.mark.asyncio
